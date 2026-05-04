@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Controle do Lab</title>
+  <style>
+    body{ background:#111; color:white; font-family:Arial; text-align:center; }
+    .grid{ display:grid; grid-template-columns:repeat(4,120px); gap:15px; justify-content:center; margin-top:20px; }
+    .coluna{ display:flex; flex-direction:column; gap:5px; }
+    button{ padding:8px; font-size:14px; cursor:pointer; border:none; border-radius:4px; }
+    .off{ background:#333; color:#777; cursor:not-allowed; }
+    .on{ background:#2ecc71; color:black; }
+    .on-red{ background:#e74c3c; color:white; }
+    #status{ margin-top:15px; color:#00d9ff; font-size:16px; height:20px; }
+    .top-controls{ display:flex; align-items:center; justify-content:center; gap:20px; flex-wrap:wrap; margin-top:20px; }
+    #btn-ligar-todos{ padding:10px 22px; font-size:15px; background:#2ecc71; color:black; border:none; border-radius:6px; cursor:pointer; }
+    #btn-desligar-todos{ padding:10px 22px; font-size:15px; background:#c0392b; color:white; border:none; border-radius:6px; cursor:pointer; position:relative; overflow:hidden; user-select:none; }
+    #progresso{ position:absolute; left:0; top:0; height:100%; width:0%; background:rgba(255,255,255,0.35); pointer-events:none; }
+    .switch-wrap{ display:flex; align-items:center; gap:10px; font-size:14px; }
+    .switch{ position:relative; width:52px; height:27px; }
+    .switch input{ display:none; }
+    .slider-sw{ position:absolute; cursor:pointer; top:0;left:0;right:0;bottom:0; background:#2ecc71; border-radius:27px; transition:background 0.3s; }
+    .slider-sw:before{ content:''; position:absolute; width:21px; height:21px; left:3px; bottom:3px; background:white; border-radius:50%; transition:transform 0.3s; }
+    input:checked + .slider-sw{ background:#e74c3c; }
+    input:checked + .slider-sw:before{ transform:translateX(25px); }
+  </style>
+</head>
+<body>
+  <h1>Controle Wake-on-LAN</h1>
+
+  <div class="top-controls">
+    <button id="btn-ligar-todos" onclick="ligarTodos()">LIGAR TODOS</button>
+
+    <button id="btn-desligar-todos"
+      onmousedown="iniciarHold()"
+      onmouseup="cancelarHold()"
+      onmouseleave="cancelarHold()"
+      ontouchstart="iniciarHold(event)"
+      ontouchend="cancelarHold()">
+      <div id="progresso"></div>
+      DESLIGAR TODOS (segure 3s)
+    </button>
+
+
+  </div>
+
+  <div id="status"></div>
+  <div class="grid" id="grid"></div>
+
+  <script>
+    let pcsDisponiveis = {}
+    let modoDesligar = false
+    let animFrame = null
+    let holdStartTime = null
+    const HOLD_MS = 3000
+
+    async function carregar() {
+      const pcs = await fetch("/pcs").then(r => r.json())
+      pcs.forEach(pc => { pcsDisponiveis[pc.id] = true })
+      criarGrid()
+    }
+
+    function mostrarStatus(msg) {
+      const s = document.getElementById("status")
+      s.innerText = msg
+      setTimeout(() => { s.innerText = "" }, 2500)
+    }
+
+    function alternarModo() {
+      modoDesligar = document.getElementById("toggle-modo").checked
+      document.getElementById("label-modo").innerText = modoDesligar ? "DESLIGAR" : "LIGAR"
+      document.getElementById("grid").innerHTML = ""
+      criarGrid()
+    }
+
+function criarColuna(lista, inverter = false, espacosTopo = 0, offsetY = 0) {
+  const coluna = document.createElement("div")
+  coluna.className = "coluna"
+  coluna.style.position = "relative"
+  coluna.style.top = offsetY + "px"
+
+  for (let i = 0; i < espacosTopo; i++) {
+    const vazio = document.createElement("div")
+    vazio.style.height = "38px"
+    coluna.appendChild(vazio)
+  }
+
+  let pcs = [...lista]
+  if (inverter) pcs.reverse()
+
+  pcs.forEach(num => {
+    const id = "PC" + String(num).padStart(2, "0")
+    const btn = document.createElement("button")
+    btn.innerText = id
+
+    if (pcsDisponiveis[id]) {
+      btn.className = modoDesligar ? "on-red" : "on"
+      btn.onclick = () => modoDesligar ? desligar(id) : ligar(id)
+    } else {
+      btn.className = "off"
+      btn.disabled = true
+    }
+
+    coluna.appendChild(btn)
+  })
+
+  return coluna
+}
+
+function criarGrid() {
+  const grid = document.getElementById("grid")
+
+// Coluna 1: estava levemente acima → desce um espaço (38px)
+grid.appendChild(
+  criarColuna([1,2,3,4,5,40,7,8,9,10,6], true, 1, 6)
+)
+
+// Coluna 2 e 3: sem mudança
+grid.appendChild(
+  criarColuna([11,12,13,14,15,16,17,18,19,20], false, 2)
+)
+
+grid.appendChild(
+  criarColuna([21,22,23,24,25,26,27,28,29,30], true, 2)
+)
+
+// Coluna 4: estava levemente abaixo → sobe um espaço (-38px)
+grid.appendChild(
+  criarColuna([31,32,33,34,35,36,37,38,39], false, 3, -6)
+)
+}
+
+    async function ligar(id) {
+      await fetch("/ligar", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids:[id]}) })
+      mostrarStatus(id + " recebeu comando WOL")
+    }
+
+    async function desligar(id) {
+      // Manda "01", "02", etc — o PC alvo escuta o proprio numero
+      await fetch("/desligar", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids:[id]}) })
+      mostrarStatus(id + " recebeu sinal de desligamento")
+    }
+
+    async function ligarTodos() {
+      await fetch("/ligar", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids:null}) })
+      mostrarStatus("Comando WOL enviado para TODOS")
+    }
+
+    async function desligarTodos() {
+      // Manda "all" — todos os PCs ouvindo vao desligar
+      await fetch("/desligar", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids:null}) })
+      mostrarStatus("Sinal ALL enviado — todos desligando")
+    }
+
+    function iniciarHold(e) {
+      if (e) e.preventDefault()
+      holdStartTime = Date.now()
+      const barra = document.getElementById("progresso")
+      function animar() {
+        const elapsed = Date.now() - holdStartTime
+        const pct = Math.min((elapsed / HOLD_MS) * 100, 100)
+        barra.style.width = pct + "%"
+        if (elapsed >= HOLD_MS) {
+          barra.style.width = "0%"
+          desligarTodos()
+          return
+        }
+        animFrame = requestAnimationFrame(animar)
+      }
+      animFrame = requestAnimationFrame(animar)
+    }
+
+    function cancelarHold() {
+      if (animFrame) cancelAnimationFrame(animFrame)
+      animFrame = null
+      holdStartTime = null
+      document.getElementById("progresso").style.width = "0%"
+    }
+
+    carregar()
+  </script>
+</body>
+</html>
